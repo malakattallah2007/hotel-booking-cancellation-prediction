@@ -8,24 +8,14 @@ import numpy as np
 import pandas as pd
 import shap
 import streamlit as st
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score, roc_auc_score
 
 ROOT = Path(__file__).resolve().parent
 MODEL_PATH = ROOT / "models" / "task5_booking_pipeline.joblib"
 DATA_PATH = ROOT / "data" / "processed" / "hotel_clean.csv"
-TRAIN_END = pd.Timestamp("2017-05-02")
-
-TEST_METRICS = pd.DataFrame(
-    {"Accuracy": [0.7170], "Precision": [0.5674], "Recall": [0.7591], "F1": [0.6494], "ROC-AUC": [0.8019]},
-    index=["Logistic Regression"],
-)
-
-SCORE_BANDS = pd.DataFrame(
-    {
-        "Score range": ["0.0 - 0.2", "0.2 - 0.4", "0.4 - 0.6", "0.6 - 0.8", "0.8 - 1.0"],
-        "Bookings": [4089, 3555, 3569, 3898, 2390],
-        "Share canceled": [0.042, 0.189, 0.386, 0.542, 0.715],
-    }
-)
+BAND_EDGES = np.linspace(0, 1, 6)
+BAND_LABELS = ["0.0 - 0.2", "0.2 - 0.4", "0.4 - 0.6", "0.6 - 0.8", "0.8 - 1.0"]
 
 st.set_page_config(page_title="Hotel Cancellation Risk Manager", layout="wide")
 
@@ -44,29 +34,60 @@ def engineer(frame):
     return frame
 
 
+def load_split():
+    data = pd.read_csv(DATA_PATH)
+    data["arrival_date"] = pd.to_datetime(
+        data["arrival_date_year"].astype(str) + "-" + data["arrival_date_month"] + "-" + data["arrival_date_day_of_month"].astype(str),
+        format="%Y-%B-%d",
+    )
+    data = engineer(data).sort_values("arrival_date")
+    cut = data["arrival_date"].quantile(0.8)
+    return data[data["arrival_date"] < cut], data[data["arrival_date"] >= cut]
+
+
 @st.cache_resource(show_spinner="Loading model")
 def load_assets():
     model = joblib.load(MODEL_PATH)
     columns = list(model.feature_names_in_)
-    raw = pd.read_csv(DATA_PATH)
-    arrival_dates = pd.to_datetime(
-        raw["arrival_date_year"].astype(str) + "-" + raw["arrival_date_month"] + "-" + raw["arrival_date_day_of_month"].astype(str),
-        format="%Y-%B-%d",
-    )
-    train_rows = raw[arrival_dates < TRAIN_END]
-    background = engineer(train_rows).sample(100, random_state=42)[columns]
+    train, test = load_split()
     preprocessor = model[0]
     classifier = model[-1]
     names = [name.split("__", 1)[-1] for name in preprocessor.get_feature_names_out()]
-    explainer = shap.LinearExplainer(classifier, dense(preprocessor.transform(background)))
-    global_values = explainer.shap_values(dense(preprocessor.transform(background)))
-    global_importance = pd.Series(np.abs(global_values).mean(axis=0), index=names).nlargest(10)
     categories = {}
     for name, transformer, cols in preprocessor.transformers_:
         if name == "cat":
             for column, values in zip(cols, transformer.categories_):
                 categories[column] = [str(value) for value in values]
-    return model, columns, explainer, names, global_importance, categories
+    if not isinstance(classifier, LogisticRegression):
+        return model, columns, None, names, None, categories, None, None, len(test)
+    background = train.sample(100, random_state=42)[columns]
+    explainer = shap.LinearExplainer(classifier, dense(preprocessor.transform(background)))
+    sample = test.sample(500, random_state=42)[columns]
+    global_values = explainer.shap_values(dense(preprocessor.transform(sample)))
+    global_importance = pd.Series(np.abs(global_values).mean(axis=0), index=names).nlargest(10)
+    x_test = test[columns]
+    y_test = test["is_canceled"].to_numpy()
+    scores = model.predict_proba(x_test)[:, 1]
+    predicted = model.predict(x_test)
+    test_metrics = pd.DataFrame(
+        {
+            "Accuracy": [accuracy_score(y_test, predicted)],
+            "Precision": [precision_score(y_test, predicted)],
+            "Recall": [recall_score(y_test, predicted)],
+            "F1": [f1_score(y_test, predicted)],
+            "ROC-AUC": [roc_auc_score(y_test, scores)],
+        },
+        index=["Logistic Regression"],
+    )
+    bands = pd.cut(scores, BAND_EDGES, labels=BAND_LABELS, include_lowest=True)
+    score_bands = (
+        pd.DataFrame({"band": bands, "actual": y_test})
+        .groupby("band", observed=False)
+        .agg(**{"Bookings": ("actual", "size"), "Share canceled": ("actual", "mean")})
+        .reset_index()
+        .rename(columns={"band": "Score range"})
+    )
+    return model, columns, explainer, names, global_importance, categories, test_metrics, score_bands, len(test)
 
 
 def agent_sort_key(value):
@@ -77,9 +98,9 @@ def default_index(options, preferred):
     return options.index(preferred) if preferred in options else 0
 
 
-def risk_band(score):
-    index = min(int(score * 5), 4)
-    return SCORE_BANDS.iloc[index]
+def risk_band(score, score_bands):
+    index = int(np.searchsorted(BAND_EDGES[1:-1], score, side="left"))
+    return score_bands.iloc[index]
 
 
 def explain_booking(row, model, explainer, names):
@@ -116,7 +137,11 @@ def validate(values):
     return errors
 
 
-model, columns, explainer, names, global_importance, categories = load_assets()
+model, columns, explainer, names, global_importance, categories, test_metrics, score_bands, test_size = load_assets()
+
+if explainer is None:
+    st.error("This app supports the Logistic Regression pipeline only. The saved model is a different type.")
+    st.stop()
 
 st.title("Hotel Cancellation Risk Manager")
 st.caption("Enter the booking details to get a cancellation risk score and the reasons behind it.")
@@ -210,7 +235,7 @@ with predict_tab:
         else:
             row = pd.DataFrame([values])[columns]
             score = float(model.predict_proba(row)[0, 1])
-            band = risk_band(score)
+            band = risk_band(score, score_bands)
 
             first, second = st.columns([1, 2])
             with first:
@@ -231,9 +256,9 @@ with predict_tab:
 with model_tab:
     st.subheader("Selected model: Logistic Regression")
     st.write("Chosen by the highest mean validation F1 with time-ordered cross-validation.")
-    st.write("Test results on 17,501 later bookings")
-    st.dataframe(TEST_METRICS.style.format("{:.4f}"), width="stretch")
+    st.write(f"Test results on {test_size:,} later bookings")
+    st.dataframe(test_metrics.style.format("{:.4f}"))
     st.write("How often bookings were canceled in each score range (test data)")
-    st.dataframe(SCORE_BANDS.style.format({"Share canceled": "{:.1%}"}), width="stretch", hide_index=True)
-    st.write("Most important features overall (mean absolute SHAP value)")
+    st.dataframe(score_bands.style.format({"Share canceled": "{:.1%}"}), hide_index=True)
+    st.write("Most important features overall (mean absolute SHAP value on 500 test bookings)")
     st.pyplot(plot_contributions(global_importance.iloc[::-1], "Global feature importance"))
