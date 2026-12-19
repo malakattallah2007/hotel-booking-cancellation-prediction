@@ -12,6 +12,7 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parent
 MODEL_PATH = ROOT / "models" / "task5_booking_pipeline.joblib"
 DATA_PATH = ROOT / "data" / "processed" / "hotel_clean.csv"
+TRAIN_END = pd.Timestamp("2017-05-02")
 
 TEST_METRICS = pd.DataFrame(
     {"Accuracy": [0.7170], "Precision": [0.5674], "Recall": [0.7591], "F1": [0.6494], "ROC-AUC": [0.8019]},
@@ -47,7 +48,13 @@ def engineer(frame):
 def load_assets():
     model = joblib.load(MODEL_PATH)
     columns = list(model.feature_names_in_)
-    background = engineer(pd.read_csv(DATA_PATH)).sample(100, random_state=42)[columns]
+    raw = pd.read_csv(DATA_PATH)
+    arrival_dates = pd.to_datetime(
+        raw["arrival_date_year"].astype(str) + "-" + raw["arrival_date_month"] + "-" + raw["arrival_date_day_of_month"].astype(str),
+        format="%Y-%B-%d",
+    )
+    train_rows = raw[arrival_dates < TRAIN_END]
+    background = engineer(train_rows).sample(100, random_state=42)[columns]
     preprocessor = model[0]
     classifier = model[-1]
     names = [name.split("__", 1)[-1] for name in preprocessor.get_feature_names_out()]
@@ -106,15 +113,14 @@ def validate(values):
         values["previous_cancellations"] > 0 or values["previous_bookings_not_canceled"] > 0
     ):
         errors.append("A guest with previous bookings must be marked as a repeated guest.")
-    if values["adr"] <= 0:
-        errors.append("The average daily rate must be greater than zero.")
     return errors
 
 
 model, columns, explainer, names, global_importance, categories = load_assets()
 
-st.title(" Hotel Cancellation Risk Manager")
+st.title("Hotel Cancellation Risk Manager")
 st.caption("Enter the booking details to get a cancellation risk score and the reasons behind it.")
+st.caption("The model was trained on bookings from 2015 to April 2017, so scores for other dates are less reliable.")
 
 predict_tab, model_tab = st.tabs(["Predict", "About the model"])
 
