@@ -3,9 +3,9 @@ numpy
 scikit-learn==1.7.2
 matplotlib
 seaborn
-streamlit
+streamlit==1.68.0
 joblib
 ipykernel
 ipywidgets
-xgboost
-shap
+xgboost==3.4.1
+shap==0.54.1
