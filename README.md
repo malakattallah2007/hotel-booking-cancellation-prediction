@@ -28,8 +28,20 @@ The [original study](https://doi.org/10.1016/j.dib.2018.11.126) describes anonym
 | [03 Random Forest](notebooks/03_random_forest.ipynb) | Builds, tunes, and evaluates Random Forest. |
 | [04 XGBoost, comparison, and SHAP](notebooks/04_xgboost_comparison_shap_final.ipynb) | Tunes XGBoost, compares the models, and explains their predictions. Its last code cell saves and reloads the current candidate pipeline. |
 
-The cleaned CSV is included, so you can run the EDA and model notebooks directly. Run the cleaning notebook first if you need to regenerate the CSV. The older [hotel_booking.ipynb](notebooks/hotel_booking.ipynb) documents the initial run on raw data.
+The cleaned CSV is included, so you can run the EDA and model notebooks directly. Run the cleaning notebook first if you need to regenerate the CSV. 
+## Results
 
-## Evaluation
+All three models use the same time-based split (cutoff 2017-05-02, 69,445 training and 17,501 test bookings) and scikit-learn 1.7.2.
 
-The standalone Random Forest notebook uses an April 22, 2017 cutoff. The comparison notebook uses May 2, 2017 and refits Random Forest with the settings found on the earlier split. The team is aligning the evaluation protocol before publishing its final results.
+| Model | CV F1 | Test F1 | Test precision | Test recall | Test ROC-AUC |
+| --- | --- | --- | --- | --- | --- |
+| Logistic Regression | 0.5564 | 0.6494 | 0.5674 | 0.7591 | 0.8019 |
+| Random Forest | 0.5325 | 0.6574 | 0.6210 | 0.6982 | 0.8250 |
+| XGBoost | 0.5453 | 0.6119 | 0.6698 | 0.5633 | 0.8261 |
+
+Logistic Regression was selected because it has the highest mean validation F1. Its test F1 is close to Random Forest, so the ranking of the top two is not clear-cut. Scores use the default 0.5 threshold and one split. The test period has a higher cancellation rate (34.5%) than the training period (25.5%).
+## Run the app
+
+    streamlit run app.py
+
+The app loads `models/task5_booking_pipeline.joblib`. Running the last cell of notebook 04 overwrites this file.
