@@ -4,9 +4,9 @@ This university project compares Logistic Regression, Random Forest, and XGBoost
 
 ## Setup
 
-Run these commands in PowerShell from the repository root with Python 3.12 installed.
+Run these commands in PowerShell from the repository root with Python 3.13 installed.
 
-    py -3.12 -m venv .venv
+    py -3.13 -m venv .venv
     .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
 Open the repository in VS Code with the Python and Jupyter extensions. Open a notebook, select `.venv\Scripts\python.exe` as its kernel, and run the cells from top to bottom. Use the `notebooks` directory as the notebook working directory so the relative data paths in the cleaning, Logistic Regression, and Random Forest notebooks resolve.
