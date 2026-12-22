@@ -42,6 +42,6 @@ All three models use the same time-based split (cutoff 2017-05-02, 69,445 traini
 Logistic Regression was selected because it has the highest mean validation F1. Its test F1 is close to Random Forest, so the ranking of the top two is not clear-cut. Scores use the default 0.5 threshold and one split. The test period has a higher cancellation rate (34.5%) than the training period (25.5%).
 ## Run the app
 
-    streamlit run app.py
+    python -m streamlit run app.py
 
 The app loads `models/task5_booking_pipeline.joblib`. Running the last cell of notebook 04 overwrites this file.
